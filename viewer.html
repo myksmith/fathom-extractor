@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Fathom Viewer</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@9/marked.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --sb-bg:      #181926;
+  --sb-hover:   #1e2030;
+  --sb-active:  #24273a;
+  --sb-border:  #2a2d3e;
+  --sb-text:    #cad3f5;
+  --sb-muted:   #6e738d;
+  --sb-accent:  #8aadf4;
+  --accent:     #8aadf4;
+  --accent-dim: #1e2d4a;
+  --bg:         #ffffff;
+  --bg2:        #f8f9fc;
+  --border:     #e8eaf0;
+  --text:       #1a1d2e;
+  --muted:      #6b7280;
+  --green:      #a6da95;
+  --red:        #ed8796;
+  --yellow:     #eed49f;
+  --mauve:      #c6a0f6;
+  --teal:       #8bd5ca;
+}
+
+html, body { height: 100%; overflow: hidden; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* ─── SPLASH ─────────────────────────────────────────────────── */
+#splash {
+  position: fixed; inset: 0; z-index: 999;
+  background: linear-gradient(145deg, #181926 0%, #24273a 100%);
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 20px;
+  color: var(--sb-text);
+}
+#splash h1 { font-size: 2rem; font-weight: 700; color: #fff; }
+#splash p  { color: var(--sb-muted); max-width: 380px; text-align: center; line-height: 1.7; }
+#splash .open-btn {
+  margin-top: 8px;
+  padding: 12px 28px;
+  background: var(--accent);
+  color: #181926;
+  border: none; border-radius: 8px;
+  font-size: 15px; font-weight: 600;
+  cursor: pointer; transition: opacity .15s;
+}
+#splash .open-btn:hover { opacity: .85; }
+#splash .browser-note {
+  font-size: 12px; color: var(--sb-muted);
+  border: 1px solid var(--sb-border);
+  padding: 8px 14px; border-radius: 6px;
+}
+#splash .icon {
+  width: 64px; height: 64px; border-radius: 16px;
+  background: var(--accent-dim);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 32px;
+}
+
+/* ─── LAYOUT ──────────────────────────────────────────────────── */
+#app { display: none; height: 100vh; }
+#app.visible { display: flex; }
+
+/* ─── SIDEBAR ─────────────────────────────────────────────────── */
+#sidebar {
+  width: 300px; flex-shrink: 0;
+  background: var(--sb-bg);
+  display: flex; flex-direction: column;
+  height: 100vh;
+  border-right: 1px solid var(--sb-border);
+}
+
+.sb-header {
+  padding: 18px 16px 12px;
+  border-bottom: 1px solid var(--sb-border);
+}
+.sb-header-top {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 12px;
+}
+.sb-header h2 {
+  font-size: 15px; font-weight: 700;
+  color: var(--sb-text); letter-spacing: .01em;
+}
+.count-badge {
+  font-size: 11px; font-weight: 600;
+  background: var(--sb-active); color: var(--sb-muted);
+  padding: 2px 8px; border-radius: 20px;
+}
+
+.search-wrap { position: relative; }
+.search-wrap svg {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  color: var(--sb-muted); pointer-events: none;
+}
+#search {
+  width: 100%;
+  padding: 7px 10px 7px 32px;
+  background: var(--sb-active); border: 1px solid var(--sb-border);
+  border-radius: 6px; color: var(--sb-text); font-size: 13px;
+  outline: none; transition: border-color .15s;
+}
+#search::placeholder { color: var(--sb-muted); }
+#search:focus { border-color: var(--accent); }
+
+/* Sort controls */
+.sort-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--sb-border);
+}
+.sort-label { font-size: 11px; color: var(--sb-muted); text-transform: uppercase; letter-spacing: .05em; }
+.sort-btn {
+  font-size: 11px; padding: 3px 8px;
+  border-radius: 4px; border: 1px solid var(--sb-border);
+  background: transparent; color: var(--sb-muted); cursor: pointer;
+  transition: all .1s;
+}
+.sort-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
+
+#meeting-list {
+  flex: 1; overflow-y: auto;
+  padding: 6px 0;
+}
+#meeting-list::-webkit-scrollbar { width: 5px; }
+#meeting-list::-webkit-scrollbar-thumb { background: var(--sb-border); border-radius: 3px; }
+
+.meeting-item {
+  padding: 10px 16px;
+  cursor: pointer;
+  border-left: 3px solid transparent;
+  transition: background .1s;
+}
+.meeting-item:hover { background: var(--sb-hover); }
+.meeting-item.active {
+  background: var(--sb-active);
+  border-left-color: var(--accent);
+}
+.mi-title {
+  font-size: 13px; font-weight: 500;
+  color: var(--sb-text); line-height: 1.4;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mi-meta {
+  display: flex; align-items: center; gap: 6px;
+  margin-top: 3px;
+}
+.mi-date { font-size: 11px; color: var(--sb-muted); }
+.mi-badges { display: flex; gap: 3px; margin-left: auto; }
+.badge {
+  font-size: 10px; font-weight: 700; padding: 1px 5px;
+  border-radius: 3px; letter-spacing: .03em;
+}
+.badge-t { background: #1e3a2e; color: var(--green); }
+.badge-s { background: #2a1e3a; color: var(--mauve); }
+.badge-a { background: #3a2a1e; color: var(--yellow); }
+
+.sb-empty {
+  padding: 32px 16px; text-align: center;
+  color: var(--sb-muted); font-size: 13px;
+}
+
+/* ─── MAIN CONTENT ────────────────────────────────────────────── */
+#main {
+  flex: 1; display: flex; flex-direction: column;
+  height: 100vh; overflow: hidden; background: var(--bg);
+}
+
+/* Welcome / empty state */
+#welcome {
+  flex: 1; display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  color: var(--muted); gap: 12px; text-align: center;
+}
+#welcome .big-icon { font-size: 48px; opacity: .3; }
+#welcome p { font-size: 15px; }
+
+/* Content panel */
+#content-panel { display: none; flex-direction: column; height: 100%; }
+#content-panel.visible { display: flex; }
+
+.content-header {
+  padding: 20px 28px 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg);
+}
+.content-header h1 {
+  font-size: 20px; font-weight: 700;
+  line-height: 1.3; margin-bottom: 6px;
+  color: var(--text);
+}
+.meta-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+  margin-bottom: 14px;
+}
+.meta-chip {
+  display: flex; align-items: center; gap: 4px;
+  font-size: 12px; color: var(--muted);
+}
+.meta-chip svg { opacity: .6; }
+.share-link {
+  font-size: 12px; color: var(--accent);
+  text-decoration: none; display: flex; align-items: center; gap: 4px;
+}
+.share-link:hover { text-decoration: underline; }
+
+.tabs {
+  display: flex; gap: 0; padding: 0 20px;
+  margin-top: 2px;
+}
+.tab-btn {
+  padding: 9px 16px; font-size: 13px; font-weight: 500;
+  border: none; background: none; cursor: pointer;
+  color: var(--muted); border-bottom: 2px solid transparent;
+  transition: color .15s, border-color .15s;
+}
+.tab-btn:hover { color: var(--text); }
+.tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+.tab-pane {
+  display: none; flex: 1; overflow-y: auto; padding: 24px 28px;
+}
+.tab-pane.active { display: block; }
+.tab-pane::-webkit-scrollbar { width: 6px; }
+.tab-pane::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ─── SUMMARY ─────────────────────────────────────────────────── */
+.summary-section { margin-bottom: 24px; }
+.summary-section h3 {
+  font-size: 13px; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--muted); margin-bottom: 10px;
+}
+.summary-body {
+  font-size: 14px; line-height: 1.75; color: var(--text);
+}
+.summary-body p         { margin-bottom: 8px; }
+.summary-body ul,
+.summary-body ol        { padding-left: 22px; margin-bottom: 10px; }
+.summary-body li        { margin-bottom: 4px; }
+.summary-body h1        { font-size: 17px; font-weight: 700; margin: 18px 0 8px; }
+.summary-body h2        { font-size: 15px; font-weight: 700; margin: 16px 0 6px; }
+.summary-body h3        { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 0 6px; }
+.summary-body h4        { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 12px 0 4px; }
+.summary-body a         { color: var(--accent); text-decoration: none; }
+.summary-body a:hover   { text-decoration: underline; }
+.summary-body strong    { font-weight: 700; }
+.summary-body em        { font-style: italic; }
+.summary-body code      { background: var(--bg2); padding: 1px 5px; border-radius: 3px; font-size: .9em; font-family: ui-monospace, monospace; }
+.summary-body blockquote{ border-left: 3px solid var(--border); padding-left: 12px; color: var(--muted); margin: 8px 0; }
+
+.empty-state {
+  display: flex; flex-direction: column; align-items: center;
+  padding: 48px 24px; gap: 10px; color: var(--muted); text-align: center;
+}
+.empty-state .icon { font-size: 32px; opacity: .4; }
+
+/* ─── TRANSCRIPT ──────────────────────────────────────────────── */
+.transcript-toolbar {
+  display: flex; align-items: center; gap: 10px; margin-bottom: 16px;
+}
+.transcript-search {
+  flex: 1; padding: 7px 12px;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 6px; font-size: 13px; outline: none;
+  transition: border-color .15s;
+}
+.transcript-search:focus { border-color: var(--accent); }
+.hit-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+.transcript-items { display: flex; flex-direction: column; gap: 0; }
+
+.tx-item {
+  display: grid;
+  grid-template-columns: 56px 130px 1fr;
+  gap: 0 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px; line-height: 1.55;
+  align-items: start;
+}
+.tx-item:last-child { border-bottom: none; }
+.tx-ts {
+  font-size: 11px; font-weight: 600; font-family: ui-monospace, monospace;
+  color: var(--muted); padding-top: 2px; white-space: nowrap;
+}
+.tx-speaker {
+  font-weight: 600; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; padding-top: 1px;
+}
+.tx-text { color: var(--text); }
+.tx-item.hidden { display: none; }
+mark { background: #fffb8f; border-radius: 2px; padding: 0 1px; }
+
+/* Speaker colors */
+.sc-0 { color: var(--accent); }
+.sc-1 { color: var(--green); }
+.sc-2 { color: var(--mauve); }
+.sc-3 { color: var(--teal); }
+.sc-4 { color: var(--yellow); }
+.sc-5 { color: var(--red); }
+
+/* ─── ACTION ITEMS ────────────────────────────────────────────── */
+.action-list { display: flex; flex-direction: column; gap: 10px; }
+.action-card {
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; background: var(--bg2);
+  display: flex; gap: 12px; align-items: flex-start;
+}
+.action-check {
+  width: 18px; height: 18px; border-radius: 4px; flex-shrink: 0;
+  margin-top: 2px;
+  border: 2px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+}
+.action-check.done { background: var(--green); border-color: var(--green); }
+.action-check.done::after { content: '✓'; font-size: 11px; color: #1a2e1a; font-weight: 800; }
+.action-body { flex: 1; }
+.action-desc { font-size: 14px; line-height: 1.5; margin-bottom: 6px; }
+.action-desc.done-text { text-decoration: line-through; color: var(--muted); }
+.action-footer {
+  display: flex; gap: 12px; flex-wrap: wrap;
+  font-size: 12px; color: var(--muted);
+}
+.action-footer span { display: flex; align-items: center; gap: 4px; }
+
+/* ─── INFO TAB ────────────────────────────────────────────────── */
+.info-grid {
+  display: grid; grid-template-columns: 160px 1fr;
+  gap: 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+}
+.info-row {
+  display: contents;
+}
+.info-row > * {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px; line-height: 1.5;
+}
+.info-row:last-child > * { border-bottom: none; }
+.info-key {
+  font-weight: 600; color: var(--muted);
+  background: var(--bg2); white-space: nowrap;
+}
+.info-val { color: var(--text); word-break: break-all; }
+.info-val a { color: var(--accent); text-decoration: none; }
+.info-val a:hover { text-decoration: underline; }
+.invitee-list { display: flex; flex-direction: column; gap: 2px; }
+.invitee { font-size: 12px; }
+
+/* ─── LOADING ─────────────────────────────────────────────────── */
+.loading {
+  display: flex; align-items: center; justify-content: center;
+  padding: 60px; gap: 10px; color: var(--muted);
+}
+.spinner {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─── SCROLLBAR ───────────────────────────────────────────────── */
+* { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+</style>
+</head>
+<body>
+
+<!-- Splash -->
+<div id="splash">
+  <div class="icon">🎙</div>
+  <h1>Fathom Viewer</h1>
+  <p>Browse your Fathom recordings, transcripts, and summaries. Open your <code style="background:#24273a;padding:2px 6px;border-radius:4px;font-size:13px">fathom_output</code> folder to get started.</p>
+  <button class="open-btn" onclick="openFolder()">Open fathom_output Folder</button>
+  <p class="browser-note">Requires Chrome, Edge, or another Chromium-based browser</p>
+</div>
+
+<!-- App -->
+<div id="app">
+
+  <!-- Sidebar -->
+  <aside id="sidebar">
+    <div class="sb-header">
+      <div class="sb-header-top">
+        <h2>Fathom Viewer</h2>
+        <span class="count-badge" id="count-badge">0 meetings</span>
+      </div>
+      <div class="search-wrap">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+        </svg>
+        <input type="search" id="search" placeholder="Search meetings..." oninput="filterMeetings(this.value)">
+      </div>
+    </div>
+    <div class="sort-row">
+      <span class="sort-label">Sort</span>
+      <button class="sort-btn active" id="sort-date" onclick="setSort('date')">Newest</button>
+      <button class="sort-btn" id="sort-title" onclick="setSort('title')">Title A–Z</button>
+    </div>
+    <div id="meeting-list"></div>
+  </aside>
+
+  <!-- Main -->
+  <main id="main">
+    <div id="welcome">
+      <div class="big-icon">🗂</div>
+      <p>Select a meeting from the sidebar</p>
+    </div>
+
+    <div id="content-panel">
+      <div class="content-header">
+        <h1 id="cp-title"></h1>
+        <div class="meta-row" id="cp-meta"></div>
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="summary">Summary</button>
+          <button class="tab-btn" data-tab="transcript">Transcript</button>
+          <button class="tab-btn" data-tab="actions">Action Items</button>
+          <button class="tab-btn" data-tab="info">Info</button>
+        </div>
+      </div>
+
+      <div class="tab-pane active" id="tab-summary"></div>
+      <div class="tab-pane" id="tab-transcript"></div>
+      <div class="tab-pane" id="tab-actions"></div>
+      <div class="tab-pane" id="tab-info"></div>
+    </div>
+  </main>
+
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────────────────
+let rootDir    = null;
+let allMeetings = [];
+let activeSort  = 'date';
+let activeId    = null;
+
+// ─── File System Access ────────────────────────────────────────────────────────
+async function openFolder() {
+  if (!window.showDirectoryPicker) {
+    alert('Your browser does not support the File System Access API.\nPlease use Chrome, Edge, or another Chromium-based browser.');
+    return;
+  }
+  try {
+    rootDir = await window.showDirectoryPicker({ mode: 'read' });
+    const indexText = await readFileFromDir(rootDir, 'index.json');
+    allMeetings = JSON.parse(indexText);
+    document.getElementById('splash').style.display = 'none';
+    document.getElementById('app').classList.add('visible');
+    renderSidebar();
+  } catch (e) {
+    if (e.name !== 'AbortError') alert('Could not open folder: ' + e.message);
+  }
+}
+
+async function readFileFromDir(dirHandle, filename) {
+  const fh = await dirHandle.getFileHandle(filename);
+  return (await fh.getFile()).text();
+}
+
+async function tryReadFile(dirHandle, filename) {
+  try { return await readFileFromDir(dirHandle, filename); }
+  catch { return null; }
+}
+
+async function getMeetingDir(meeting) {
+  return rootDir.getDirectoryHandle(meeting.dir);
+}
+
+// ─── Sidebar ──────────────────────────────────────────────────────────────────
+function renderSidebar() {
+  const q = document.getElementById('search').value.toLowerCase();
+  const sorted = sortedMeetings(allMeetings);
+  const filtered = q ? sorted.filter(m => (m.title || '').toLowerCase().includes(q)) : sorted;
+
+  const badge = document.getElementById('count-badge');
+  badge.textContent = filtered.length === allMeetings.length
+    ? `${allMeetings.length} meeting${allMeetings.length !== 1 ? 's' : ''}`
+    : `${filtered.length} of ${allMeetings.length}`;
+
+  const list = document.getElementById('meeting-list');
+  if (!filtered.length) {
+    list.innerHTML = '<div class="sb-empty">No meetings found</div>';
+    return;
+  }
+
+  list.innerHTML = filtered.map(m => {
+    const date = m.created_at ? formatDate(m.created_at) : '';
+    const isActive = m.recording_id === activeId;
+    return `<div class="meeting-item${isActive ? ' active' : ''}"
+                 onclick="selectMeeting(${m.recording_id})"
+                 data-id="${m.recording_id}">
+      <div class="mi-title">${esc(m.title || 'Untitled')}</div>
+      <div class="mi-meta">
+        <span class="mi-date">${date}</span>
+        <span class="mi-badges">
+          ${m.has_transcript ? '<span class="badge badge-t">T</span>' : ''}
+          ${m.has_summary    ? '<span class="badge badge-s">S</span>' : ''}
+        </span>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function filterMeetings(q) { renderSidebar(); }
+
+function setSort(type) {
+  activeSort = type;
+  document.querySelectorAll('.sort-btn').forEach(b => b.classList.toggle('active', b.id === 'sort-' + type));
+  renderSidebar();
+}
+
+function sortedMeetings(list) {
+  return [...list].sort((a, b) => {
+    if (activeSort === 'date') return new Date(b.created_at) - new Date(a.created_at);
+    return (a.title || '').localeCompare(b.title || '');
+  });
+}
+
+// ─── Meeting Selection ─────────────────────────────────────────────────────────
+async function selectMeeting(recordingId) {
+  activeId = recordingId;
+  renderSidebar(); // update active highlight
+
+  const meeting = allMeetings.find(m => m.recording_id === recordingId);
+  if (!meeting) return;
+
+  // Switch to content panel
+  document.getElementById('welcome').style.display = 'none';
+  const panel = document.getElementById('content-panel');
+  panel.classList.add('visible');
+
+  // Header
+  document.getElementById('cp-title').textContent = meeting.title || 'Untitled';
+  renderMeta(meeting);
+
+  // Reset tabs to summary
+  switchTab('summary');
+  clearTabs();
+
+  // Show loading in summary tab
+  document.getElementById('tab-summary').innerHTML = '<div class="loading"><div class="spinner"></div> Loading…</div>';
+
+  try {
+    const dir = await getMeetingDir(meeting);
+    const [summaryJson, summaryTxt, transcriptJson, actionJson, metaJson, shareUrl] = await Promise.all([
+      tryReadFile(dir, 'summary.json'),
+      tryReadFile(dir, 'summary.md'),
+      tryReadFile(dir, 'transcript.json'),
+      tryReadFile(dir, 'action_items.json'),
+      tryReadFile(dir, 'metadata.json'),
+      tryReadFile(dir, 'share_url.txt'),
+    ]);
+
+    const summary    = summaryJson ? JSON.parse(summaryJson) : null;
+    const transcript = transcriptJson ? JSON.parse(transcriptJson) : null;
+    const actions    = actionJson ? JSON.parse(actionJson) : null;
+    const meta       = metaJson ? JSON.parse(metaJson) : null;
+    const url        = (shareUrl || '').trim();
+
+    renderSummary(summary, summaryTxt);
+    renderTranscript(transcript);
+    renderActions(actions);
+    renderInfo(meta, url, meeting);
+  } catch (e) {
+    document.getElementById('tab-summary').innerHTML =
+      `<div class="empty-state"><div class="icon">⚠️</div><p>Could not load meeting: ${esc(e.message)}</p></div>`;
+  }
+}
+
+// ─── Tab switching ────────────────────────────────────────────────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === 'tab-' + name));
+}
+document.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+function clearTabs() {
+  ['summary','transcript','actions','info'].forEach(t => {
+    document.getElementById('tab-' + t).innerHTML = '';
+  });
+}
+
+// ─── Render: Meta row ─────────────────────────────────────────────────────────
+function renderMeta(meeting) {
+  const chips = [];
+  if (meeting.created_at) chips.push(chip(iconClock, formatDateTime(meeting.created_at)));
+  if (meeting.share_url)  chips.push(`<a class="share-link" href="${esc(meeting.share_url)}" target="_blank">${iconLink} View on Fathom</a>`);
+  document.getElementById('cp-meta').innerHTML = chips.join('');
+}
+
+function chip(icon, text) {
+  return `<span class="meta-chip">${icon} ${esc(text)}</span>`;
+}
+
+// ─── Render: Summary ──────────────────────────────────────────────────────────
+function mdToHtml(text) {
+  return marked.parse(text, { breaks: false, gfm: true });
+}
+
+function renderSummary(summaryData, summaryMd) {
+  const el = document.getElementById('tab-summary');
+
+  if (!summaryData && !summaryMd) {
+    el.innerHTML = emptyState('📄', 'No summary available for this meeting.');
+    return;
+  }
+
+  let html = '';
+
+  if (summaryMd) {
+    // Prefer the .md file — it's already well-formed markdown
+    html = `<div class="summary-body">${mdToHtml(summaryMd)}</div>`;
+  } else if (typeof summaryData === 'string') {
+    html = `<div class="summary-body">${mdToHtml(summaryData)}</div>`;
+  } else if (summaryData && typeof summaryData === 'object' && !Array.isArray(summaryData)) {
+    // Structured object: render each key as a labeled section, value as markdown
+    for (const [key, val] of Object.entries(summaryData)) {
+      const heading = key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      const content = Array.isArray(val) ? val.map(i => `- ${i}`).join('\n') : String(val);
+      html += `<div class="summary-section">
+        <h3>${esc(heading)}</h3>
+        <div class="summary-body">${mdToHtml(content)}</div>
+      </div>`;
+    }
+  }
+
+  el.innerHTML = html;
+}
+
+// ─── Render: Transcript ───────────────────────────────────────────────────────
+function renderTranscript(transcript) {
+  const el = document.getElementById('tab-transcript');
+  if (!transcript || !transcript.length) {
+    el.innerHTML = emptyState('📝', 'No transcript available for this meeting.');
+    return;
+  }
+
+  // Assign colors to speakers
+  const speakerColors = {};
+  let colorIdx = 0;
+  for (const item of transcript) {
+    const name = item.speaker?.display_name || 'Unknown';
+    if (!(name in speakerColors)) speakerColors[name] = colorIdx++ % 6;
+  }
+
+  const rows = transcript.map((item, i) => {
+    const name  = item.speaker?.display_name || 'Unknown';
+    const ts    = item.timestamp || '';
+    const text  = item.text || '';
+    const cls   = speakerColors[name];
+    return `<div class="tx-item" data-idx="${i}">
+      <span class="tx-ts">${esc(ts)}</span>
+      <span class="tx-speaker sc-${cls}">${esc(name)}</span>
+      <span class="tx-text">${esc(text)}</span>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="transcript-toolbar">
+      <input class="transcript-search" type="search" placeholder="Search transcript…" oninput="searchTranscript(this.value)">
+      <span class="hit-count" id="hit-count">${transcript.length} lines</span>
+    </div>
+    <div class="transcript-items" id="transcript-items">${rows}</div>`;
+}
+
+function searchTranscript(q) {
+  const items = document.querySelectorAll('.tx-item');
+  const term  = q.trim().toLowerCase();
+  let hits = 0;
+
+  items.forEach(item => {
+    const textEl = item.querySelector('.tx-text');
+    const orig   = textEl.dataset.orig || textEl.textContent;
+    textEl.dataset.orig = orig;
+
+    if (!term) {
+      textEl.innerHTML = esc(orig);
+      item.classList.remove('hidden');
+      return;
+    }
+
+    const lower = orig.toLowerCase();
+    if (lower.includes(term)) {
+      hits++;
+      item.classList.remove('hidden');
+      // Highlight matches
+      const re = new RegExp(escapeRegex(term), 'gi');
+      textEl.innerHTML = esc(orig).replace(re, m => `<mark>${m}</mark>`);
+    } else {
+      item.classList.add('hidden');
+    }
+  });
+
+  const count = document.getElementById('hit-count');
+  if (count) count.textContent = term ? `${hits} match${hits !== 1 ? 'es' : ''}` : `${items.length} lines`;
+}
+
+// ─── Render: Action Items ─────────────────────────────────────────────────────
+function renderActions(actions) {
+  const el = document.getElementById('tab-actions');
+  if (!actions || !actions.length) {
+    el.innerHTML = emptyState('✅', 'No action items for this meeting.');
+    return;
+  }
+
+  const cards = actions.map(a => {
+    const done = a.completed;
+    const assignee = a.assignee ? (a.assignee.name || a.assignee.email || '') : '';
+    const ts = a.recording_timestamp || '';
+    return `<div class="action-card">
+      <div class="action-check${done ? ' done' : ''}"></div>
+      <div class="action-body">
+        <div class="action-desc${done ? ' done-text' : ''}">${esc(a.description || '')}</div>
+        <div class="action-footer">
+          ${assignee ? `<span>${iconUser} ${esc(assignee)}</span>` : ''}
+          ${ts       ? `<span>${iconClock} ${esc(ts)}</span>` : ''}
+          ${a.user_generated ? `<span style="color:var(--accent)">User-created</span>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  el.innerHTML = `<div class="action-list">${cards}</div>`;
+}
+
+// ─── Render: Info ─────────────────────────────────────────────────────────────
+function renderInfo(meta, shareUrl, meeting) {
+  const el = document.getElementById('tab-info');
+  if (!meta) {
+    el.innerHTML = emptyState('ℹ️', 'No metadata available.');
+    return;
+  }
+
+  const rows = [];
+  const add = (key, val) => { if (val != null && val !== '') rows.push([key, val]); };
+
+  add('Recording ID', meta.recording_id);
+  add('Meeting Type', meta.meeting_type);
+  add('Language', meta.transcript_language);
+  add('Created', meta.created_at ? formatDateTime(meta.created_at) : '');
+  add('Scheduled Start', meta.scheduled_start_time ? formatDateTime(meta.scheduled_start_time) : '');
+  add('Scheduled End',   meta.scheduled_end_time   ? formatDateTime(meta.scheduled_end_time)   : '');
+  add('Recording Start', meta.recording_start_time ? formatDateTime(meta.recording_start_time) : '');
+  add('Recording End',   meta.recording_end_time   ? formatDateTime(meta.recording_end_time)   : '');
+  add('Recorded By', meta.recorded_by?.display_name || meta.recorded_by?.email || '');
+  add('Meeting URL', meta.meeting_url ? `<a href="${esc(meta.meeting_url)}" target="_blank">${esc(meta.meeting_url)}</a>` : '');
+  add('Share URL',   shareUrl ? `<a href="${esc(shareUrl)}" target="_blank">${esc(shareUrl)}</a>` : '');
+
+  // Calendar invitees
+  if (meta.calendar_invitees?.length) {
+    const list = meta.calendar_invitees.map(inv => {
+      const name  = inv.name  || '';
+      const email = inv.email || '';
+      return `<div class="invitee">${name ? esc(name) + (email ? ` &lt;${esc(email)}&gt;` : '') : esc(email)}</div>`;
+    }).join('');
+    rows.push(['Attendees', `<div class="invitee-list">${list}</div>`]);
+  }
+
+  const grid = rows.map(([k, v]) => `
+    <div class="info-row">
+      <div class="info-key">${esc(k)}</div>
+      <div class="info-val">${typeof v === 'number' ? v : v}</div>
+    </div>`).join('');
+
+  el.innerHTML = `<div class="info-grid">${grid}</div>`;
+}
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+function formatDate(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString(undefined, {
+    month: 'short', day: 'numeric', year: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function emptyState(icon, msg) {
+  return `<div class="empty-state"><div class="icon">${icon}</div><p>${esc(msg)}</p></div>`;
+}
+
+// ─── Icons (inline SVG) ───────────────────────────────────────────────────────
+const iconClock = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+const iconLink  = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"/></svg>`;
+const iconUser  = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+</script>
+</body>
+</html>

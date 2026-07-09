@@ -1,0 +1,6 @@
+.venv/
+fathom_output/
+session/
+__pycache__/
+*.pyc
+.DS_Store
