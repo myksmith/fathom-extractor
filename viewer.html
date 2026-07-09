@@ -168,6 +168,7 @@ body {
 .badge-t { background: #1e3a2e; color: var(--green); }
 .badge-s { background: #2a1e3a; color: var(--mauve); }
 .badge-a { background: #3a2a1e; color: var(--yellow); }
+.badge-v { background: #1e2a3a; color: var(--teal); }
 
 .sb-empty {
   padding: 32px 16px; text-align: center;
@@ -428,6 +429,7 @@ mark { background: #fffb8f; border-radius: 2px; padding: 0 1px; }
           <button class="tab-btn active" data-tab="summary">Summary</button>
           <button class="tab-btn" data-tab="transcript">Transcript</button>
           <button class="tab-btn" data-tab="actions">Action Items</button>
+          <button class="tab-btn" data-tab="video">Video</button>
           <button class="tab-btn" data-tab="info">Info</button>
         </div>
       </div>
@@ -435,6 +437,7 @@ mark { background: #fffb8f; border-radius: 2px; padding: 0 1px; }
       <div class="tab-pane active" id="tab-summary"></div>
       <div class="tab-pane" id="tab-transcript"></div>
       <div class="tab-pane" id="tab-actions"></div>
+      <div class="tab-pane" id="tab-video" style="padding:0"></div>
       <div class="tab-pane" id="tab-info"></div>
     </div>
   </main>
@@ -461,6 +464,8 @@ async function openFolder() {
     document.getElementById('splash').style.display = 'none';
     document.getElementById('app').classList.add('visible');
     renderSidebar();
+    // Check for downloaded videos in the background and re-render when done
+    checkVideos();
   } catch (e) {
     if (e.name !== 'AbortError') alert('Could not open folder: ' + e.message);
   }
@@ -474,6 +479,22 @@ async function readFileFromDir(dirHandle, filename) {
 async function tryReadFile(dirHandle, filename) {
   try { return await readFileFromDir(dirHandle, filename); }
   catch { return null; }
+}
+
+async function fileExists(dirHandle, filename) {
+  try { await dirHandle.getFileHandle(filename); return true; }
+  catch { return false; }
+}
+
+async function checkVideos() {
+  // Background scan — sets has_video on each meeting, re-renders sidebar when done
+  await Promise.all(allMeetings.map(async m => {
+    try {
+      const dir = await rootDir.getDirectoryHandle(m.dir);
+      m.has_video = await fileExists(dir, 'recording.mp4');
+    } catch { m.has_video = false; }
+  }));
+  renderSidebar();
 }
 
 async function getMeetingDir(meeting) {
@@ -509,6 +530,7 @@ function renderSidebar() {
         <span class="mi-badges">
           ${m.has_transcript ? '<span class="badge badge-t">T</span>' : ''}
           ${m.has_summary    ? '<span class="badge badge-s">S</span>' : ''}
+          ${m.has_video      ? '<span class="badge badge-v">V</span>' : ''}
         </span>
       </div>
     </div>`;
@@ -574,6 +596,7 @@ async function selectMeeting(recordingId) {
     renderSummary(summary, summaryTxt);
     renderTranscript(transcript);
     renderActions(actions);
+    renderVideo(dir, meeting);
     renderInfo(meta, url, meeting);
   } catch (e) {
     document.getElementById('tab-summary').innerHTML =
@@ -589,7 +612,10 @@ function switchTab(name) {
 document.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 
 function clearTabs() {
-  ['summary','transcript','actions','info'].forEach(t => {
+  // Revoke any existing video blob URL before clearing
+  const videoEl = document.querySelector('#tab-video video');
+  if (videoEl && videoEl.src.startsWith('blob:')) URL.revokeObjectURL(videoEl.src);
+  ['summary','transcript','actions','video','info'].forEach(t => {
     document.getElementById('tab-' + t).innerHTML = '';
   });
 }
@@ -737,6 +763,35 @@ function renderActions(actions) {
   el.innerHTML = `<div class="action-list">${cards}</div>`;
 }
 
+// ─── Render: Video ────────────────────────────────────────────────────────────
+
+async function renderVideo(dir, meeting) {
+  const el = document.getElementById('tab-video');
+  if (!meeting.has_video) {
+    el.style.padding = '24px 28px';
+    el.innerHTML = emptyState('🎬', 'No video downloaded yet. Run fathom_video_downloader.py to fetch it.');
+    return;
+  }
+  // Show a loading placeholder — video tab may not be active yet
+  el.style.padding = '0';
+  el.innerHTML = '<div class="loading"><div class="spinner"></div> Loading video…</div>';
+  try {
+    const fh   = await dir.getFileHandle('recording.mp4');
+    const file = await fh.getFile();
+    const blobUrl = URL.createObjectURL(file);
+    el.innerHTML = `<video
+      src="${blobUrl}"
+      controls
+      preload="metadata"
+      style="width:100%;height:100%;max-height:calc(100vh - 160px);background:#000;display:block">
+      Your browser does not support the video element.
+    </video>`;
+  } catch (e) {
+    el.style.padding = '24px 28px';
+    el.innerHTML = emptyState('⚠️', 'Could not load video: ' + esc(e.message));
+  }
+}
+
 // ─── Render: Info ─────────────────────────────────────────────────────────────
 function renderInfo(meta, shareUrl, meeting) {
   const el = document.getElementById('tab-info');
@@ -757,6 +812,7 @@ function renderInfo(meta, shareUrl, meeting) {
   add('Recording Start', meta.recording_start_time ? formatDateTime(meta.recording_start_time) : '');
   add('Recording End',   meta.recording_end_time   ? formatDateTime(meta.recording_end_time)   : '');
   add('Recorded By', meta.recorded_by?.display_name || meta.recorded_by?.email || '');
+  add('Video', meeting.has_video === true ? '✓ Downloaded' : meeting.has_video === false ? '✗ Not downloaded' : '—');
   add('Meeting URL', meta.meeting_url ? `<a href="${esc(meta.meeting_url)}" target="_blank">${esc(meta.meeting_url)}</a>` : '');
   add('Share URL',   shareUrl ? `<a href="${esc(shareUrl)}" target="_blank">${esc(shareUrl)}</a>` : '');
 
