@@ -287,9 +287,46 @@ def main():
 
     # Summary stats
     with_transcript = sum(1 for m in meetings if m.get("transcript"))
-    with_summary = sum(1 for m in meetings if m.get("default_summary"))
+    with_summary    = sum(1 for m in meetings if m.get("default_summary"))
+
+    MAX_MEETING_MIN = 480  # cap at 8 hours — longer values are bad Fathom data
+    durations_min = []
+    outliers = []
+    for m in meetings:
+        start = m.get("recording_start_time")
+        end   = m.get("recording_end_time")
+        if start and end:
+            delta = datetime.fromisoformat(end.replace("Z", "+00:00")) - \
+                    datetime.fromisoformat(start.replace("Z", "+00:00"))
+            mins = delta.total_seconds() / 60
+            if mins <= MAX_MEETING_MIN:
+                durations_min.append(mins)
+            else:
+                outliers.append({"title": m.get("title"), "minutes": round(mins)})
+
+    total_hours  = sum(durations_min) / 60
+    avg_min      = sum(durations_min) / len(durations_min) if durations_min else 0
+    est_gb       = sum(durations_min) * (340 / 38) / 1024  # 340 MB per 38-min baseline
+
+    stats = {
+        "generated_at": datetime.utcnow().isoformat() + "Z",
+        "total_meetings": len(meetings),
+        "meetings_with_transcript": with_transcript,
+        "meetings_with_summary": with_summary,
+        "meetings_with_timing": len(durations_min) + len(outliers),
+        "total_recording_hours": round(total_hours, 1),
+        "average_meeting_minutes": round(avg_min, 1),
+        "estimated_video_size_gb": round(est_gb, 1),
+        "skipped_outliers": outliers,
+    }
+    (output_dir / "stats.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
+
     print(f"  Meetings with transcript: {with_transcript}/{len(meetings)}")
     print(f"  Meetings with summary:    {with_summary}/{len(meetings)}")
+    print(f"  Total recording time:     {total_hours:.0f} hours")
+    print(f"  Average meeting length:   {avg_min:.0f} min")
+    print(f"  Estimated video size:     ~{est_gb:.0f} GB")
+    print(f"  Stats saved to: {output_dir}/stats.json")
 
 
 if __name__ == "__main__":
